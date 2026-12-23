@@ -1,0 +1,45 @@
+{
+  "schema": 1,
+  "product": "nexora-pos",
+  "channel": "stable",
+  "generated_at": "2026-12-23T04:10:00+02:00",
+  "latest": {
+    "version": "3.0.4",
+    "release_tag": "3.0.4",
+    "released_at": "2026-12-21T21:09:14+02:00",
+    "file": {
+      "url": "https://github.com/blalramdane/npos-dl/releases/download/3.0.4/NEXORA-POS-3.0.4-Setup.exe",
+      "name": "NEXORA-POS-3.0.4-Setup.exe",
+      "size": 199397192,
+      "sha256": "568ac0a234d1bac5fb6df9f823a1079c101898a7b8445cad3de2c7ebb9e5d147",
+      "md5": "9e9281774e6f7ffca1cd36ece0e3a302"
+    },
+    "min_version": "2.6.0",
+    "notes_ar": "إصلاح الطباعة، الترقيم اليومي، تقرير شهري، مثبت POS مستقل (مش ERP).",
+    "notes_en": "Printing fix, daily order numbering, monthly report, real POS installer.",
+    "reports_version": "2.6.9",
+    "version_source": "release tag; the packaged app still reports reports_version until the build fix"
+  },
+  "previous": [
+    {
+      "version": "3.0.3",
+      "release_tag": "3.0.3",
+      "released_at": "2026-12-21T20:54:52+02:00",
+      "file": {
+        "url": "https://github.com/blalramdane/npos-dl/releases/download/3.0.3/NEXORA-POS-3.0.3-Setup.exe",
+        "name": "NEXORA-POS-3.0.3-Setup.exe",
+        "size": 199397378,
+        "sha256": "b9f88c6dcdf0d021249d8fd9595fe404e27eeb73e30c2ed198501c8aa9475805"
+      }
+    }
+  ],
+  "rules": {
+    "check_timeout_seconds": 8,
+    "check_every_hours": 6,
+    "install_only_when_app_closed": true,
+    "install_window": "03:00-06:00 local",
+    "keep_running_on_any_failure": true
+  },
+  "manifest_url": "https://raw.githubusercontent.com/blalramdane/npos-dl/main/update/manifest.json",
+  "notes_for_agents": "Publish this file at update/manifest.json on branch main of blalramdane/npos-dl. Devices read it at manifest_url. Move the old latest into previous (keep two) on every release. latest.version must equal the release tag and, after the build fix, the packaged app version too."
+}

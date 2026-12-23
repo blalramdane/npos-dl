@@ -2,21 +2,21 @@
   "schema": 1,
   "product": "nexora-pos",
   "channel": "stable",
-  "generated_at": "2026-12-23T04:10:00+02:00",
+  "generated_at": "2026-12-23T05:30:00+02:00",
   "latest": {
-    "version": "3.0.4",
-    "release_tag": "3.0.4",
-    "released_at": "2026-12-21T21:09:14+02:00",
+    "version": "3.0.7",
+    "release_tag": "3.0.7",
+    "released_at": "2026-12-23T04:39:26+02:00",
     "file": {
-      "url": "https://github.com/blalramdane/npos-dl/releases/download/3.0.4/NEXORA-POS-3.0.4-Setup.exe",
-      "name": "NEXORA-POS-3.0.4-Setup.exe",
-      "size": 199397192,
-      "sha256": "568ac0a234d1bac5fb6df9f823a1079c101898a7b8445cad3de2c7ebb9e5d147",
-      "md5": "9e9281774e6f7ffca1cd36ece0e3a302"
+      "url": "https://github.com/blalramdane/npos-dl/releases/download/3.0.7/NEXORA-POS-Setup.exe",
+      "name": "NEXORA-POS-Setup.exe",
+      "size": 194598287,
+      "sha256": "2ff48d73ccf271185dd82ab5e0e1cf3df7106f5978a19c9b6c4ea082e373d111",
+      "md5": "f14cfa4f5f9770cd4672344b5a13ad9e"
     },
     "min_version": "2.6.0",
-    "notes_ar": "إصلاح الطباعة، الترقيم اليومي، تقرير شهري، مثبت POS مستقل (مش ERP).",
-    "notes_en": "Printing fix, daily order numbering, monthly report, real POS installer.",
+    "notes_ar": "إصلاح الترخيص: التاريخ المدفوع مايتحسبش غير بكود إحنا وقّعناه، ومفيش ملف ترخيص بيتنزّل. ومعاه سحب السلفة من الأجر جزئي أو كامل، ودور مشرف، والشاشة المثبتة بقت تترسم مرة واحدة.",
+    "notes_en": "Licensing: a paid date counts only when a code we signed backs it, and no licence file ships. Plus withholding an advance out of a wage (part or full), a supervisor role, and a pinned screen drawn once.",
     "reports_version": "2.6.9",
     "version_source": "release tag; the packaged app still reports reports_version until the build fix"
   },

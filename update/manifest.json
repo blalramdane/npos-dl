@@ -17,8 +17,8 @@
     "min_version": "2.6.0",
     "notes_ar": "إصلاح الترخيص: التاريخ المدفوع مايتحسبش غير بكود إحنا وقّعناه، ومفيش ملف ترخيص بيتنزّل. ومعاه سحب السلفة من الأجر جزئي أو كامل، ودور مشرف، والشاشة المثبتة بقت تترسم مرة واحدة.",
     "notes_en": "Licensing: a paid date counts only when a code we signed backs it, and no licence file ships. Plus withholding an advance out of a wage (part or full), a supervisor role, and a pinned screen drawn once.",
-    "reports_version": "2.6.9",
-    "version_source": "release tag; the packaged app still reports reports_version until the build fix"
+    "reports_version": "3.0.7",
+    "version_source": "app.asar package.json, verified 3.0.7 inside the 3.0.7 installer (3.0.4 reported 2.6.9)"
   },
   "previous": [
     {
@@ -41,5 +41,5 @@
     "keep_running_on_any_failure": true
   },
   "manifest_url": "https://raw.githubusercontent.com/blalramdane/npos-dl/main/update/manifest.json",
-  "notes_for_agents": "Publish this file at update/manifest.json on branch main of blalramdane/npos-dl. Devices read it at manifest_url. Move the old latest into previous (keep two) on every release. latest.version must equal the release tag and, after the build fix, the packaged app version too."
+  "notes_for_agents": "Publish this file at update/manifest.json on branch main of blalramdane/npos-dl. Devices read it at manifest_url. Move the old latest into previous (keep two) on every release. latest.version must equal the release tag and the packaged app version (app.asar package.json). Note: as of 3.0.7 no shipped component reads this file yet - the desktop app and the backend both contain no manifest client - so a device will not update by itself until that client ships."
 }

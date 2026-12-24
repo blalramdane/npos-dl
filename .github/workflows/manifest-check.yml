@@ -1,0 +1,88 @@
+# The gate for npos-dl, which holds the POS auto-update manifest and nothing else to build.
+# update/manifest.json is what every installed POS reads to decide whether to update: a manifest
+# that does not parse, points at a missing release asset, or carries a truncated hash breaks the
+# update path for every venue at once. That is what this checks.
+name: manifest
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: manifest-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  manifest:
+    name: Update manifest
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: update/manifest.json must be valid and internally consistent
+        run: |
+          node <<'JS'
+          const fs = require('node:fs');
+
+          const problems = [];
+          const fail = (message) => problems.push(message);
+
+          let manifest;
+          try {
+            manifest = JSON.parse(fs.readFileSync('update/manifest.json', 'utf8'));
+          } catch (error) {
+            console.error(`update/manifest.json does not parse: ${error.message}`);
+            process.exit(1);
+          }
+
+          const semver = /^\d+\.\d+\.\d+$/;
+          const sha256 = /^[0-9a-f]{64}$/;
+          const tag = 'blalramdane/npos-dl/releases/download';
+
+          if (manifest.schema !== 1) fail(`schema must be 1, got ${JSON.stringify(manifest.schema)}`);
+          if (typeof manifest.product !== 'string' || !manifest.product) fail('product must be a non-empty string');
+          if (typeof manifest.channel !== 'string' || !manifest.channel) fail('channel must be a non-empty string');
+          if (Number.isNaN(Date.parse(manifest.generated_at))) fail(`generated_at is not a date: ${manifest.generated_at}`);
+
+          const checkEntry = (entry, where) => {
+            if (!entry || typeof entry !== 'object') return fail(`${where} is not an object`);
+            if (!semver.test(entry.version || '')) fail(`${where}.version is not x.y.z: ${entry.version}`);
+            if (typeof entry.release_tag !== 'string' || !entry.release_tag) fail(`${where}.release_tag is missing`);
+            if (Number.isNaN(Date.parse(entry.released_at))) fail(`${where}.released_at is not a date: ${entry.released_at}`);
+            const file = entry.file || {};
+            if (typeof file.url !== 'string' || !file.url.startsWith('https://github.com/')) {
+              fail(`${where}.file.url is not a GitHub release URL`);
+            } else if (entry.release_tag && !file.url.includes(`${tag}/${entry.release_tag}/`)) {
+              fail(`${where}.file.url does not point at release_tag ${entry.release_tag}`);
+            }
+            if (typeof file.name !== 'string' || !file.name) fail(`${where}.file.name is missing`);
+            if (!Number.isFinite(file.size) || file.size <= 0) fail(`${where}.file.size must be a positive number`);
+            if (!sha256.test(file.sha256 || '')) fail(`${where}.file.sha256 is not 64 lowercase hex characters`);
+            return undefined;
+          };
+
+          checkEntry(manifest.latest, 'latest');
+          if (!semver.test(manifest.latest?.min_version || '')) fail('latest.min_version is not x.y.z');
+
+          const previous = Array.isArray(manifest.previous) ? manifest.previous : [];
+          if (!Array.isArray(manifest.previous)) fail('previous must be an array (use [] for none)');
+          previous.forEach((entry, index) => checkEntry(entry, `previous[${index}]`));
+
+          const versions = [manifest.latest, ...previous].filter(Boolean).map((entry) => entry.version);
+          const duplicates = versions.filter((version, index) => versions.indexOf(version) !== index);
+          if (duplicates.length) fail(`duplicate versions: ${[...new Set(duplicates)].join(', ')}`);
+
+          if (problems.length) {
+            for (const problem of problems) console.error(`FAIL ${problem}`);
+            process.exit(1);
+          }
+          console.log(`manifest ok: ${manifest.product} ${manifest.channel}, latest ${manifest.latest.version}, ${previous.length} previous`);
+          JS

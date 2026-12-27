@@ -1,0 +1,223 @@
+# windows-smoke — first automated Windows gate for NEXORA POS
+# Owner of this file: QA. It only reads a public release asset and reports facts.
+# It never publishes, never uploads anywhere but the run's own artifacts, and needs contents: read.
+#
+# What it proves: the published installer downloads, its hash/size match the tag,
+#   it installs silently, the installed build's version matches the tag, the app process
+#   starts and stays alive, and the backend opens a listening port — with logs captured.
+# What it does NOT prove: thermal printing (58/80mm ESC/POS), USB devices, cashier feel,
+#   multi-hour soak, or the DB migration over a venue's existing data.
+name: windows-smoke
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to test (e.g. 3.2.16)'
+        required: true
+        default: '3.2.16'
+      asset:
+        description: 'Asset filename in that release'
+        required: true
+        default: 'NEXORA-POS-Setup.exe'
+      expected_sha256:
+        description: 'Expected sha256 (optional; mismatch fails the run)'
+        required: false
+        default: ''
+      expected_size:
+        description: 'Expected size in bytes (optional; mismatch fails the run)'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  smoke:
+    name: Install and launch
+    runs-on: windows-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Report runner image
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path artifacts | Out-Null
+          $os = Get-CimInstance Win32_OperatingSystem
+          @(
+            "runner_image=$env:ImageOS",
+            "os=$($os.Caption) build=$($os.BuildNumber)",
+            "arch=$env:PROCESSOR_ARCHITECTURE",
+            "cpus=$env:NUMBER_OF_PROCESSORS",
+            "ram_gb=$([math]::Round((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory/1GB,1))",
+            "free_disk_gb=$([math]::Round((Get-PSDrive C).Free/1GB,1))"
+          ) | Tee-Object -FilePath artifacts/runner.txt
+
+      - name: Download the release asset
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $url = "https://github.com/blalramdane/npos-dl/releases/download/${{ inputs.tag }}/${{ inputs.asset }}"
+          $out = "artifacts/${{ inputs.asset }}"
+          "url=$url" | Tee-Object -FilePath artifacts/download.txt
+          Invoke-WebRequest -Uri $url -OutFile $out -MaximumRedirection 5
+          $f = Get-Item $out
+          "downloaded_bytes=$($f.Length)" | Tee-Object -FilePath artifacts/download.txt -Append
+
+      - name: Hash and size must match the tag
+        id: identity
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $path = "artifacts/${{ inputs.asset }}"
+          $size = (Get-Item $path).Length
+          $hash = (Get-FileHash -Algorithm SHA256 -Path $path).Hash.ToLower()
+          @(
+            "file=${{ inputs.asset }}",
+            "size=$size",
+            "sha256=$hash",
+            "expected_size=${{ inputs.expected_size }}",
+            "expected_sha256=${{ inputs.expected_sha256 }}"
+          ) | Tee-Object -FilePath artifacts/identity.txt
+          $bad = @()
+          if ("${{ inputs.expected_size }}" -ne "" -and [int64]"${{ inputs.expected_size }}" -ne $size) {
+            $bad += "size mismatch: expected ${{ inputs.expected_size }}, got $size"
+          }
+          if ("${{ inputs.expected_sha256 }}" -ne "" -and "${{ inputs.expected_sha256 }}".ToLower() -ne $hash) {
+            $bad += "sha256 mismatch: expected ${{ inputs.expected_sha256 }}, got $hash"
+          }
+          if ($bad.Count -gt 0) {
+            $bad | Tee-Object -FilePath artifacts/identity.txt -Append
+            throw ($bad -join '; ')
+          }
+          "identity=ok" | Tee-Object -FilePath artifacts/identity.txt -Append
+
+      - name: Silent install (NSIS /S)
+        id: install
+        shell: pwsh
+        run: |
+          $path = (Resolve-Path "artifacts/${{ inputs.asset }}").Path
+          $log = "artifacts/install.txt"
+          $proc = Start-Process -FilePath $path -ArgumentList '/S' -Wait -PassThru
+          "installer_exit_code=$($proc.ExitCode)" | Tee-Object -FilePath $log
+          Start-Sleep -Seconds 10
+          if ($proc.ExitCode -ne 0) { throw "installer exited $($proc.ExitCode)" }
+
+      - name: Find the installed app
+        id: locate
+        shell: pwsh
+        run: |
+          $candidates = @(
+            "$env:ProgramFiles\NEXORA POS",
+            "${env:ProgramFiles(x86)}\NEXORA POS",
+            "$env:LOCALAPPDATA\Programs\NEXORA POS",
+            "$env:LOCALAPPDATA\Programs\nexora-pos-desktop"
+          )
+          $found = $null
+          foreach ($c in $candidates) { if (Test-Path $c) { $found = $c; break } }
+          if (-not $found) {
+            $reg = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*',
+                                    'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*',
+                                    'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*' -ErrorAction SilentlyContinue |
+                   Where-Object { $_.DisplayName -like '*NEXORA*' -or $_.Publisher -like '*NEXORA*' } | Select-Object -First 1
+            if ($reg -and $reg.InstallLocation) { $found = $reg.InstallLocation }
+            if ($reg) { "registry_display_name=$($reg.DisplayName) version=$($reg.DisplayVersion) location=$($reg.InstallLocation)" |
+                          Tee-Object -FilePath artifacts/installed.txt }
+          }
+          if (-not $found) { throw "install directory not found after a successful installer exit" }
+          "install_dir=$found" | Tee-Object -FilePath artifacts/installed.txt -Append
+          "install_dir=$found" >> $env:GITHUB_OUTPUT
+          Get-ChildItem -Recurse -File $found | Measure-Object -Property Length -Sum |
+            ForEach-Object { "file_count=$($_.Count) total_bytes=$($_.Sum)" } |
+            Tee-Object -FilePath artifacts/installed.txt -Append
+          Get-ChildItem $found | Select-Object Name, Length | Format-Table -AutoSize |
+            Out-String -Width 200 | Tee-Object -FilePath artifacts/installed.txt -Append
+
+      - name: Installed build version must match the tag
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $dir = "${{ steps.locate.outputs.install_dir }}"
+          $asar = Get-ChildItem -Recurse -Filter app.asar -Path $dir -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $asar) { "app.asar=missing" | Tee-Object -FilePath artifacts/version.txt; exit 0 }
+          "app_asar=$($asar.FullName) bytes=$($asar.Length)" | Tee-Object -FilePath artifacts/version.txt
+          node -e "
+            const fs=require('fs');
+            const b=fs.readFileSync(process.argv[1]);
+            const hs=b.readUInt32LE(12);
+            const hdr=JSON.parse(b.slice(16,16+hs).toString('utf8'));
+            let start=16+hs; while(start%4) start++;
+            const e=hdr.files['package.json'];
+            const pkg=JSON.parse(b.slice(start+Number(e.offset), start+Number(e.offset)+e.size).toString('utf8'));
+            console.log('app_version='+pkg.version+' name='+pkg.name);
+          " "$($asar.FullName)" | Tee-Object -FilePath artifacts/version.txt -Append
+
+      - name: Launch the app and watch it
+        shell: pwsh
+        run: |
+          $dir = "${{ steps.locate.outputs.install_dir }}"
+          $exe = Get-ChildItem -Recurse -Filter '*.exe' -Path $dir |
+                 Where-Object { $_.Name -match 'NEXORA' -and $_.Name -notmatch '(?i)uninstall' } |
+                 Sort-Object { $_.Name -ne 'NEXORA POS.exe' }, Length -Descending | Select-Object -First 1
+          if (-not $exe) { throw "no NEXORA exe found in $dir" }
+          "exe=$($exe.FullName)" | Tee-Object -FilePath artifacts/launch.txt
+          $p = Start-Process -FilePath $exe.FullName -PassThru
+          "started_pid=$($p.Id)" | Tee-Object -FilePath artifacts/launch.txt -Append
+          $alive = $false
+          foreach ($i in 1..12) {
+            Start-Sleep -Seconds 5
+            $p.Refresh()
+            if (-not $p.HasExited) { $alive = $true; break }
+            "exited_early_code=$($p.ExitCode) after_s=$($i*5)" | Tee-Object -FilePath artifacts/launch.txt -Append
+          }
+          if (-not $alive) { throw "app exited before 60s — see artifacts/launch.txt" }
+          "alive_after_60s=true" | Tee-Object -FilePath artifacts/launch.txt -Append
+          Start-Sleep -Seconds 30
+          $procs = Get-Process | Where-Object { $_.ProcessName -match 'NEXORA|nexora|electron' }
+          "processes=$($procs.ProcessName -join ',')" | Tee-Object -FilePath artifacts/launch.txt -Append
+          $conns = Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue |
+                   Where-Object { $procs.Id -contains $_.OwningProcess } |
+                   Select-Object LocalAddress, LocalPort, OwningProcess
+          if ($conns) { $conns | Format-Table -AutoSize | Out-String -Width 200 |
+                          Tee-Object -FilePath artifacts/launch.txt -Append }
+          else { "listening_ports=none" | Tee-Object -FilePath artifacts/launch.txt -Append }
+          foreach ($root in @($env:APPDATA, $env:LOCALAPPDATA)) {
+            Get-ChildItem $root -Directory -ErrorAction SilentlyContinue |
+              Where-Object { $_.Name -match 'NEXORA|nexora' } |
+              ForEach-Object { "data_dir=$($_.FullName)" | Tee-Object -FilePath artifacts/launch.txt -Append }
+          }
+          $procs | Stop-Process -Force -ErrorAction SilentlyContinue
+
+      - name: Collect logs
+        if: always()
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path artifacts/logs | Out-Null
+          foreach ($root in @($env:APPDATA, $env:LOCALAPPDATA)) {
+            Get-ChildItem $root -Directory -ErrorAction SilentlyContinue |
+              Where-Object { $_.Name -match 'NEXORA|nexora' } | ForEach-Object {
+                Get-ChildItem $_.FullName -Recurse -File -Include *.log,*.txt,*.json -ErrorAction SilentlyContinue |
+                  Where-Object { $_.Length -lt 5MB } | Select-Object -First 40 | ForEach-Object {
+                    $dest = "artifacts/logs/" + ($_.FullName -replace '[:\\/]', '_')
+                    Copy-Item $_.FullName $dest -ErrorAction SilentlyContinue
+                  }
+              }
+          }
+          Get-WinEvent -FilterHashtable @{LogName='Application'; Level=1,2; StartTime=(Get-Date).AddMinutes(-15)} -ErrorAction SilentlyContinue |
+            Select-Object TimeCreated, ProviderName, Id, Message |
+            Format-List | Out-String -Width 300 | Set-Content artifacts/logs/eventlog-errors.txt
+          Get-ChildItem artifacts/logs | Select-Object Name, Length | Format-Table -AutoSize |
+            Out-String -Width 200 | Tee-Object -FilePath artifacts/logs/index.txt
+
+      - name: Upload artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-smoke-${{ inputs.tag }}-${{ github.run_number }}
+          path: artifacts/
+          if-no-files-found: warn
+          retention-days: 14

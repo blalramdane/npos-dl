@@ -14,9 +14,9 @@ Every release carries two copies of the installer: the versioned file (`NEXORA-P
 
 ## Update feed
 
-`update/manifest.json` describes the current stable build: version, release tag, file name, size, SHA-256 and MD5, minimum upgradable version, and release notes in Arabic and English.
+`update/manifest.json` records the intended update-feed contract: version, release tag, file name, size, SHA-256 and MD5, minimum upgradable version, and release notes in Arabic and English.
 
-Consumers of this file should treat it as the single source for "what is the current build", and verify the checksum before running an installer.
+**Current limitation:** the manifest itself records that, as of the 3.0.7 packaged build, no shipped desktop or backend component reads this file. Do not assume that changing the manifest triggers automatic updates on installed devices. Automatic update behavior must not be considered available until a manifest client is implemented, released, and verified against this feed.
 
 ## What never ships here
 
@@ -24,11 +24,7 @@ No customer data, no catalogue prices, no licence keys, no licence generator and
 
 ## Verifying a download
 
-Compare the SHA-256 in the release's manifest entry with the file you downloaded:
-
-```
-sha256sum NEXORA-POS-Setup.exe
-```
+Verify the installer against the checksum published for the exact release asset you downloaded. Do not compare a newer release's checksum against an older installer.
 
 Windows:
 
@@ -36,4 +32,4 @@ Windows:
 Get-FileHash .\NEXORA-POS-Setup.exe -Algorithm SHA256
 ```
 
-If they do not match, do not run the installer. Download it again.
+If the checksum does not match, do not run the installer. Download it again.
